@@ -63,6 +63,7 @@ services:
     environment:
       AMPLITUDE_API_KEY: example-amplitude-key
       SCHEMAS_REF: ${SCHEMAS_REF:-v1.0.0}
+      PUBLISH_SCHEMAS: ${PUBLISH_SCHEMAS:-true}
       REGISTRY_PORT: ${REGISTRY_PORT:-8080}
       CAPTURE_PORT: ${CAPTURE_PORT:-9000}
       OTLP_HTTP_PORT: ${OTLP_HTTP_PORT:-4318}

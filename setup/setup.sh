@@ -10,6 +10,7 @@ set -eu
 : "${COLLECTOR_HEALTH_URL:=http://otel-collector:13133}"
 : "${SCHEMAS_REPO:=dejanradmanovic/event-spec-example-schemas}"
 : "${SCHEMAS_REF:=v1.0.0}"
+: "${PUBLISH_SCHEMAS:=true}"
 STATE=/state
 rm -f "$STATE/ready" "$STATE/credentials.env"
 mkdir -p "$STATE"
@@ -133,11 +134,15 @@ temp_id=$(event-spec admin webhooks list | awk '/removed-by-setup/ { print $1 }'
 event-spec admin webhooks remove "$temp_id"
 event-spec admin webhooks list
 
-step "Publishing the example plan ($SCHEMAS_REPO@$SCHEMAS_REF)"
-wget -q -O - "https://github.com/$SCHEMAS_REPO/archive/$SCHEMAS_REF.tar.gz" | tar -xz
-specs=$(find ./*/specs -name '*.yaml' | sort)
-# shellcheck disable=SC2086
-event-spec publish $specs
+if [ "$PUBLISH_SCHEMAS" = false ]; then
+  step "Not publishing the example plan (PUBLISH_SCHEMAS=false): the server has no specs"
+else
+  step "Publishing the example plan ($SCHEMAS_REPO@$SCHEMAS_REF)"
+  wget -q -O - "https://github.com/$SCHEMAS_REPO/archive/$SCHEMAS_REF.tar.gz" | tar -xz
+  specs=$(find ./*/specs -name '*.yaml' | sort)
+  # shellcheck disable=SC2086
+  event-spec publish $specs
+fi
 
 step "admin audit"
 event-spec admin audit --limit 20

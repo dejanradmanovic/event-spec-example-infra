@@ -37,9 +37,13 @@ steps:
   - run: ./run-tests.sh   # the variables below are set for the rest of the job
 ```
 
-The action takes `event-spec-version` (a release such as `0.10.0`, or `latest`) and
-`schemas-ref` (a tag or branch of the example plan). Empty inputs use the versions
-`compose.yaml` pins. The URLs and keys are also step outputs (`steps.infra.outputs.publisher-key`).
+The action takes:
+- `event-spec-version`: a release such as `0.10.0`, or `latest`.
+- `schemas-ref`: a tag or branch of the example plan to publish.
+- `publish-schemas`: `false` starts the server with no specs, for a job that publishes its
+  own (locally, `PUBLISH_SCHEMAS=false`).
+
+Empty inputs use the versions `compose.yaml` pins. The URLs and keys are also step outputs (`steps.infra.outputs.publisher-key`).
 
 ### Versions
 
