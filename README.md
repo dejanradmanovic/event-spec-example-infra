@@ -149,9 +149,14 @@ A fault makes the next requests under a path fail:
 curl -X POST "$CAPTURE_URL/_capture/faults" -d '{"path": "/amplitude", "status": 503, "count": 2}'
 curl -X POST "$CAPTURE_URL/_capture/faults" -d '{"path": "/amplitude", "status": 429, "count": 1, "retry_after": 1}'
 
-# The next request waits 30 seconds before it gets 500: longer than a client's timeout.
-curl -X POST "$CAPTURE_URL/_capture/faults" -d '{"path": "/amplitude", "status": 500, "count": 1, "delay_ms": 30000}'
+# The next request waits 31 seconds before it gets 500: just past the relay's 30-second timeout.
+curl -X POST "$CAPTURE_URL/_capture/faults" -d '{"path": "/amplitude", "status": 500, "count": 1, "delay_ms": 31000}'
 ```
+
+The relay's Amplitude requests time out after 30 seconds, and a destination's config can't
+change that, so a delay of 31 seconds (`"delay_ms": 31000`) makes one relay request time out.
+The relay then retries it. An SDK's own provider may use a different timeout: check its
+provider docs before choosing a delay.
 
 Faults apply in the order they were queued, and a faulted request is still recorded.
 Webhooks are delivered to `$CAPTURE_URL/webhooks`, one per published spec.
