@@ -32,3 +32,25 @@ jobs:
       - name: Service logs
         if: failure()
         run: docker compose -f "$EVENT_SPEC_INFRA_COMPOSE" logs
+
+  no-publish:
+    name: Starts with no specs (publish-schemas false)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: ./
+        with:
+          publish-schemas: false
+
+      - name: The server has no specs, and no webhook fired
+        run: |
+          events=$(curl -fsS -H "Authorization: Bearer $EVENT_SPEC_VIEWER_KEY" "$EVENT_SPEC_REGISTRY_URL/v1/events")
+          echo "events: $events"
+          [ "$(echo "$events" | python3 -c 'import json,sys; print(len(json.load(sys.stdin) or []))')" = 0 ]
+          hooks=$(curl -fsS "$CAPTURE_URL/_capture/requests?path=/webhooks")
+          [ "$hooks" = "[]" ]
+
+      - name: Service logs
+        if: failure()
+        run: docker compose -f "$EVENT_SPEC_INFRA_COMPOSE" logs

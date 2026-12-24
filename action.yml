@@ -18,6 +18,12 @@ inputs:
       compose.yaml pins.
     required: false
     default: ''
+  publish-schemas:
+    description: >
+      Publish the example plan at startup ("true" or "false"). With false, the server starts
+      with no specs, for a job that publishes its own.
+    required: false
+    default: 'true'
 
 outputs:
   registry-url:
@@ -54,6 +60,7 @@ runs:
       env:
         INPUT_VERSION: ${{ inputs.event-spec-version }}
         INPUT_SCHEMAS_REF: ${{ inputs.schemas-ref }}
+        INPUT_PUBLISH_SCHEMAS: ${{ inputs.publish-schemas }}
       run: |
         set -euo pipefail
         export STATE_DIR="$RUNNER_TEMP/event-spec-infra"
@@ -64,12 +71,14 @@ runs:
           *) export EVENT_SPEC_TAG="v${INPUT_VERSION#v}" ;;
         esac
         if [ -n "$INPUT_SCHEMAS_REF" ]; then export SCHEMAS_REF="$INPUT_SCHEMAS_REF"; fi
+        export PUBLISH_SCHEMAS="$INPUT_PUBLISH_SCHEMAS"
         compose="$GITHUB_ACTION_PATH/compose.yaml"
         {
           echo "EVENT_SPEC_INFRA_COMPOSE=$compose"
           echo "STATE_DIR=$STATE_DIR"
           if [ -n "${EVENT_SPEC_TAG:-}" ]; then echo "EVENT_SPEC_TAG=$EVENT_SPEC_TAG"; fi
           if [ -n "${SCHEMAS_REF:-}" ]; then echo "SCHEMAS_REF=$SCHEMAS_REF"; fi
+          echo "PUBLISH_SCHEMAS=$PUBLISH_SCHEMAS"
         } >> "$GITHUB_ENV"
 
         if ! docker compose -f "$compose" up -d --wait --wait-timeout 300; then
