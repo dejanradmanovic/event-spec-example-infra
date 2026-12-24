@@ -1,0 +1,96 @@
+name: 'event-spec example infrastructure'
+description: >
+  Starts the event-spec registry server and relay, a capture endpoint and an OpenTelemetry
+  collector with Jaeger, configures the server and publishes the example plan, then exports
+  the URLs and API keys to the rest of the job.
+author: dejanradmanovic
+
+inputs:
+  event-spec-version:
+    description: >
+      event-spec release to run (MAJOR.MINOR.PATCH, or "latest"). Empty runs the release
+      compose.yaml pins.
+    required: false
+    default: ''
+  schemas-ref:
+    description: >
+      Tag or branch of event-spec-example-schemas to publish. Empty publishes the ref
+      compose.yaml pins.
+    required: false
+    default: ''
+
+outputs:
+  registry-url:
+    description: The registry server's URL.
+    value: ${{ steps.up.outputs.registry-url }}
+  relay-url:
+    description: The relay's URL (the same server).
+    value: ${{ steps.up.outputs.relay-url }}
+  admin-key:
+    description: An admin API key.
+    value: ${{ steps.up.outputs.admin-key }}
+  publisher-key:
+    description: A publisher API key, for publishing specs and sending relay events.
+    value: ${{ steps.up.outputs.publisher-key }}
+  viewer-key:
+    description: A viewer API key, for reading specs and sending relay events.
+    value: ${{ steps.up.outputs.viewer-key }}
+  capture-url:
+    description: The capture endpoint's URL.
+    value: ${{ steps.up.outputs.capture-url }}
+  otlp-endpoint:
+    description: The collector's OTLP/HTTP endpoint.
+    value: ${{ steps.up.outputs.otlp-endpoint }}
+  jaeger-url:
+    description: Jaeger's URL, for querying traces.
+    value: ${{ steps.up.outputs.jaeger-url }}
+
+runs:
+  using: composite
+  steps:
+    - name: Start the example infrastructure
+      id: up
+      shell: bash
+      env:
+        INPUT_VERSION: ${{ inputs.event-spec-version }}
+        INPUT_SCHEMAS_REF: ${{ inputs.schemas-ref }}
+      run: |
+        set -euo pipefail
+        export STATE_DIR="$RUNNER_TEMP/event-spec-infra"
+        mkdir -p "$STATE_DIR"
+        case "$INPUT_VERSION" in
+          '') ;;
+          latest) export EVENT_SPEC_TAG=latest ;;
+          *) export EVENT_SPEC_TAG="v${INPUT_VERSION#v}" ;;
+        esac
+        if [ -n "$INPUT_SCHEMAS_REF" ]; then export SCHEMAS_REF="$INPUT_SCHEMAS_REF"; fi
+        compose="$GITHUB_ACTION_PATH/compose.yaml"
+        {
+          echo "EVENT_SPEC_INFRA_COMPOSE=$compose"
+          echo "STATE_DIR=$STATE_DIR"
+          if [ -n "${EVENT_SPEC_TAG:-}" ]; then echo "EVENT_SPEC_TAG=$EVENT_SPEC_TAG"; fi
+          if [ -n "${SCHEMAS_REF:-}" ]; then echo "SCHEMAS_REF=$SCHEMAS_REF"; fi
+        } >> "$GITHUB_ENV"
+
+        if ! docker compose -f "$compose" up -d --wait --wait-timeout 300; then
+          docker compose -f "$compose" logs
+          exit 1
+        fi
+
+        while IFS='=' read -r key value; do
+          [ -z "$key" ] && continue
+          case "$key" in *_KEY) echo "::add-mask::$value" ;; esac
+          echo "$key=$value" >> "$GITHUB_ENV"
+        done < "$STATE_DIR/credentials.env"
+        # shellcheck disable=SC1091
+        . "$STATE_DIR/credentials.env"
+        {
+          echo "registry-url=$EVENT_SPEC_REGISTRY_URL"
+          echo "relay-url=$EVENT_SPEC_RELAY_URL"
+          echo "admin-key=$EVENT_SPEC_ADMIN_KEY"
+          echo "publisher-key=$EVENT_SPEC_PUBLISHER_KEY"
+          echo "viewer-key=$EVENT_SPEC_VIEWER_KEY"
+          echo "capture-url=$CAPTURE_URL"
+          echo "otlp-endpoint=$OTEL_EXPORTER_OTLP_ENDPOINT"
+          echo "jaeger-url=$JAEGER_URL"
+        } >> "$GITHUB_OUTPUT"

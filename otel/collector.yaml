@@ -1,0 +1,33 @@
+# Receives OTLP from the examples, sends traces to Jaeger for querying, and writes traces
+# and logs as JSON lines to the state directory for tests that read files.
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+exporters:
+  otlp/jaeger:
+    endpoint: jaeger:4317
+    tls:
+      insecure: true
+  file/traces:
+    path: /out/traces.jsonl
+  file/logs:
+    path: /out/logs.jsonl
+
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+service:
+  extensions: [health_check]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      exporters: [otlp/jaeger, file/traces]
+    logs:
+      receivers: [otlp]
+      exporters: [file/logs]

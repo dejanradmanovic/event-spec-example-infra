@@ -1,0 +1,84 @@
+# Shared services for the event-spec example projects. Start everything with
+#   docker compose up -d --wait
+# which returns once the registry server is configured and the example plan is published.
+# The event-spec images default to the pinned release below; set EVENT_SPEC_TAG=latest
+# to run against the most recent release.
+name: event-spec-example-infra
+
+services:
+  registry:
+    image: ghcr.io/dejanradmanovic/event-spec-server:${EVENT_SPEC_TAG:-v0.10.0}
+    # The database lives in the container, so every `up` after a `down` starts fresh.
+    command: ["--db", "file:/tmp/registry.db"]
+    environment:
+      AMPLITUDE_API_KEY: example-amplitude-key
+    ports:
+      - "${REGISTRY_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/v1/health"]
+      interval: 2s
+      retries: 30
+
+  capture:
+    image: python:3.13-alpine
+    command: ["python", "-u", "/app/capture.py"]
+    volumes:
+      - ./capture:/app:ro
+    ports:
+      - "${CAPTURE_PORT:-9000}:9000"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9000/_capture/health"]
+      interval: 2s
+      retries: 30
+
+  jaeger:
+    image: jaegertracing/jaeger:2.23.0
+    ports:
+      - "${JAEGER_PORT:-16686}:16686"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:16686/"]
+      interval: 2s
+      retries: 30
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.167.0
+    # Root, so the file exporters can write to the bind-mounted state directory.
+    user: "0:0"
+    command: ["--config=/etc/otelcol/config.yaml"]
+    volumes:
+      - ./otel/collector.yaml:/etc/otelcol/config.yaml:ro
+      - ${STATE_DIR:-./.state}/otel:/out
+    ports:
+      - "${OTLP_GRPC_PORT:-4317}:4317"
+      - "${OTLP_HTTP_PORT:-4318}:4318"
+      - "${COLLECTOR_HEALTH_PORT:-13133}:13133"
+    depends_on:
+      jaeger:
+        condition: service_healthy
+
+  # Configures the server, publishes the example plan, then stays up; healthy means ready.
+  setup:
+    image: ghcr.io/dejanradmanovic/event-spec-cli:${EVENT_SPEC_TAG:-v0.10.0}
+    entrypoint: ["sh", "/setup/setup.sh"]
+    environment:
+      AMPLITUDE_API_KEY: example-amplitude-key
+      SCHEMAS_REF: ${SCHEMAS_REF:-v1.0.0}
+      REGISTRY_PORT: ${REGISTRY_PORT:-8080}
+      CAPTURE_PORT: ${CAPTURE_PORT:-9000}
+      OTLP_HTTP_PORT: ${OTLP_HTTP_PORT:-4318}
+      JAEGER_PORT: ${JAEGER_PORT:-16686}
+      HOST_STATE_DIR: ${STATE_DIR:-./.state}
+    volumes:
+      - ./setup:/setup:ro
+      - ${STATE_DIR:-./.state}:/state
+    depends_on:
+      registry:
+        condition: service_healthy
+      capture:
+        condition: service_healthy
+      otel-collector:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "test", "-f", "/state/ready"]
+      interval: 2s
+      retries: 90
