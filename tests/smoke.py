@@ -21,6 +21,9 @@ ENV = dict(line.split("=", 1) for line in CREDS.read_text().splitlines() if "=" 
 RELAY, CAPTURE = ENV["EVENT_SPEC_RELAY_URL"], ENV["CAPTURE_URL"]
 OTLP, JAEGER = ENV["OTEL_EXPORTER_OTLP_ENDPOINT"], ENV["JAEGER_URL"]
 failures: list[str] = []
+# The relay's Amplitude request timeout: event-spec's provider default, which a relay
+# destination's config doesn't change.
+RELAY_TIMEOUT_S = 30
 
 
 def call(method: str, url: str, body: object = None, key: str | None = None) -> tuple[int, object]:
@@ -117,6 +120,16 @@ marker = secrets.token_hex(4)
 track(marker)
 hits = wait_until(lambda: (h := amplitude_events(marker)) and h[-1]["request"]["fault"] is None and h, 60)
 check("the provider retries after 429 and then delivers", bool(hits) and len(hits) >= 2,
+      [h["request"]["fault"] for h in amplitude_events(marker)])
+# Timeouts: the relay's Amplitude requests time out after 30 seconds (RELAY_TIMEOUT_S), so
+# a request held just past that times out, and the provider retries and then delivers.
+call("POST", f"{CAPTURE}/_capture/faults",
+     {"path": "/amplitude", "status": 500, "count": 1, "delay_ms": (RELAY_TIMEOUT_S + 1) * 1000})
+marker = secrets.token_hex(4)
+track(marker)
+hits = wait_until(lambda: (h := amplitude_events(marker)) and h[-1]["request"]["fault"] is None and h,
+                  RELAY_TIMEOUT_S + 30)
+check("the provider retries after a timeout and then delivers", bool(hits) and len(hits) >= 2,
       [h["request"]["fault"] for h in amplitude_events(marker)])
 call("DELETE", f"{CAPTURE}/_capture/faults")
 
